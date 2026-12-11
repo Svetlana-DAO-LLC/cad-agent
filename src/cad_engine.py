@@ -16,6 +16,15 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+# Modules user code may import; anything else is refused by the sandbox.
+ALLOWED_IMPORTS = frozenset({"build123d", "math", "numpy"})
+
+
+def _restricted_import(name, globals=None, locals=None, fromlist=(), level=0):
+    if level != 0 or name.split(".")[0] not in ALLOWED_IMPORTS:
+        raise ImportError(f"Import of '{name}' is not allowed in CAD scripts")
+    return __import__(name, globals, locals, fromlist, level)
+
 
 @dataclass
 class ModelState:
@@ -71,17 +80,17 @@ class CADEngine:
         self.models: dict[str, ModelState] = {}
         self.active_model: Optional[str] = None
     
-    def execute_code(self, code: str, model_name: str = \"default\") -> dict:
-        \"\"\"
+    def execute_code(self, code: str, model_name: str = "default") -> dict:
+        """
         Execute build123d code in a sandboxed namespace.
         
         Returns dict with: success, result_shape, output, error, geometry_info
-        \"\"\"
+        """
         # Basic static analysis for dangerous keywords
-        blacklist = ['import ', 'eval(', 'exec(', 'os.', 'subprocess', 'open(', 'write(', 'read(', 'socket']
+        blacklist = ['eval(', 'exec(', 'os.', 'subprocess', 'open(', 'write(', 'read(', 'socket']
         for word in blacklist:
             if word in code:
-                return {\"success\": False, \"output\": \"\", \"error\": f\"Security Error: Forbidden keyword '{word}' detected.\", \"geometry\": None}
+                return {"success": False, "output": "", "error": f"Security Error: Forbidden keyword '{word}' detected.", "geometry": None}
 
         # Capture stdout/stderr
         old_stdout, old_stderr = sys.stdout, sys.stderr
@@ -130,7 +139,7 @@ class CADEngine:
         return result
     
     def _build_namespace(self) -> dict:
-        \"\"\"Build the execution namespace with restricted build123d imports.\"\"\"
+        """Build the execution namespace with restricted build123d imports."""
         # Restricted builtins
         safe_builtins = {
             'abs': abs, 'all': all, 'any': any, 'bin': bin, 'bool': bool,
@@ -145,9 +154,10 @@ class CADEngine:
             'set': set, 'slice': slice, 'sorted': sorted, 'str': str, 'sum': sum,
             'tuple': tuple, 'type': type, 'zip': zip,
             '__name__': '__main__', '__doc__': None, '__package__': None,
+            '__import__': _restricted_import,
         }
         
-        namespace = {\"__builtins__\": safe_builtins}
+        namespace = {"__builtins__": safe_builtins}
         
         # Import build123d into namespace
         try:
